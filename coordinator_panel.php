@@ -4,41 +4,6 @@ require_login(['coordinator']);
 
 $conn = project_db_connection();
 
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'], $_POST['id'])) {
-    $action = $_POST['action'];
-    $id = filter_var($_POST['id'], FILTER_VALIDATE_INT);
-    $csrf_token = $_POST['csrf_token'] ?? '';
-
-    if (!is_string($csrf_token) || !hash_equals($_SESSION['csrf_token'], $csrf_token) || $id === false || $id === null || $id <= 0) {
-        http_response_code(400);
-        exit('Invalid registration action.');
-    }
-
-    $status = $action === 'approve' ? 'APPROVED' : ($action === 'reject' ? 'REJECTED' : null);
-    if ($status !== null) {
-        $stmt = $conn->prepare("UPDATE students SET status = ? WHERE id = ? AND status = 'PENDING'");
-        if (!$stmt) {
-            error_log('Registration status update preparation failed: ' . $conn->error);
-            http_response_code(500);
-            exit('Unable to update the registration. Please contact the administrator.');
-        }
-        $stmt->bind_param('si', $status, $id);
-        if (!$stmt->execute()) {
-            error_log('Registration status update failed: ' . $stmt->error);
-            http_response_code(500);
-            exit('Unable to update the registration. Please contact the administrator.');
-        }
-        $stmt->close();
-    }
-
-    header('Location: coordinator_panel.php');
-    exit();
-}
-
 $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, parents, status, created_at FROM students ORDER BY created_at DESC');
 ?>
 <!DOCTYPE html>
@@ -118,26 +83,12 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
             font-size: 14px;
             margin-right: 6px;
         }
-        .btn-approve {
-            background: #2e7d32;
-        }
-        .btn-reject {
-            background: #c62828;
-        }
         .btn-dashboard {
             background: #546e7a;
             margin-bottom: 16px;
         }
         .btn:hover {
             opacity: 0.9;
-        }
-        .actions-cell {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-        }
-        .actions-cell .btn {
-            margin-right: 0;
         }
         @media (max-width: 700px) {
             body {
@@ -177,8 +128,6 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
         td { background: #fffafa; border-bottom: 1px solid var(--reference-line); }
         .status-PENDING { color: #a16207; }
         .btn-dashboard { background: var(--reference-purple); }
-        .btn-approve { background: #3d8c63; }
-        .btn-reject { background: #b44a5a; }
     </style>
 </head>
 <body>
@@ -201,7 +150,6 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                     <th>Parents/Guardian</th>
                     <th>Status</th>
                     <th>Submitted</th>
-                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -216,31 +164,11 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                             <td><?php echo nl2br(htmlspecialchars($row['parents'] ?? '')); ?></td>
                             <td><span class="status-<?php echo htmlspecialchars($row['status']); ?>"><?php echo htmlspecialchars($row['status']); ?></span></td>
                             <td><?php echo htmlspecialchars($row['created_at']); ?></td>
-                            <td>
-                                <?php if ($row['status'] === 'PENDING'): ?>
-                                    <div class="actions-cell">
-                                        <form method="post">
-                                            <input type="hidden" name="id" value="<?php echo (int)$row['id']; ?>">
-                                            <input type="hidden" name="action" value="approve">
-                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-                                            <button type="submit" class="btn btn-approve" onclick="return confirm('Approve this student account?');">Approve</button>
-                                        </form>
-                                        <form method="post">
-                                            <input type="hidden" name="id" value="<?php echo (int)$row['id']; ?>">
-                                            <input type="hidden" name="action" value="reject">
-                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-                                            <button type="submit" class="btn btn-reject" onclick="return confirm('Reject this student account?');">Reject</button>
-                                        </form>
-                                    </div>
-                                <?php else: ?>
-                                    Decision recorded
-                                <?php endif; ?>
-                            </td>
                         </tr>
                     <?php endwhile; ?>
                 <?php else: ?>
                     <tr>
-                        <td colspan="9" style="text-align:center; color:#777;">No student records found.</td>
+                        <td colspan="8" style="text-align:center; color:#777;">No student records found.</td>
                     </tr>
                 <?php endif; ?>
             </tbody>
