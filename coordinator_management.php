@@ -10,10 +10,6 @@ $conn = db_connection();
 $message = '';
 $error = '';
 
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
@@ -44,23 +40,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->bind_param('sssi', $name, $address, $contact, $id);
             $message = $stmt->execute() ? 'Agency updated.' : 'Agency could not be updated.';
         }
-    } elseif ($action === 'delete_agency') {
-        $id = (int)($_POST['agency_id'] ?? 0);
-        $office_check = $conn->prepare('SELECT COUNT(*) AS office_count FROM offices WHERE agency_id = ?');
-        $office_check->bind_param('i', $id);
-        $office_check->execute();
-        $office_count = (int)$office_check->get_result()->fetch_assoc()['office_count'];
-        if ($office_count > 0) {
-            $error = 'This agency cannot be deleted because it still has ' . $office_count . ' office or department record(s). Delete or move those offices first.';
-        } else {
-            $stmt = $conn->prepare('DELETE FROM agencies WHERE agency_id = ?');
-            $stmt->bind_param('i', $id);
-            if ($stmt->execute()) {
-                $message = 'Agency deleted.';
-            } else {
-                $error = 'Agency could not be deleted.';
-            }
-        }
     } elseif ($action === 'assign_student') {
         $student_id = trim($_POST['student_id'] ?? '');
         $supervisor_id = (int)($_POST['supervisor_id'] ?? 0);
@@ -73,81 +52,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->bind_param('siis', $student_id, $supervisor_id, $agency_id, $user['id']);
             $message = $stmt->execute() ? 'Student assignment saved.' : 'Student assignment could not be saved.';
         }
-    } elseif ($action === 'delete_supervisor') {
-        $csrf_token = $_POST['csrf_token'] ?? '';
-        $supervisor_id = filter_var($_POST['supervisor_id'] ?? null, FILTER_VALIDATE_INT);
-        if (!is_string($csrf_token) || !hash_equals($_SESSION['csrf_token'], $csrf_token) || $supervisor_id === false || $supervisor_id === null || $supervisor_id <= 0) {
-            http_response_code(400);
-            exit('Invalid supervisor deletion request.');
-        }
-
-        $supervisor_check = $conn->prepare("SELECT id FROM users WHERE id = ? AND role = 'supervisor' LIMIT 1");
-        if (!$supervisor_check) {
-            error_log('Supervisor deletion lookup preparation failed: ' . $conn->error);
-            http_response_code(500);
-            exit('Unable to delete this supervisor. Please contact the administrator.');
-        }
-        $supervisor_check->bind_param('i', $supervisor_id);
-        if (!$supervisor_check->execute()) {
-            error_log('Supervisor deletion lookup failed: ' . $supervisor_check->error);
-            http_response_code(500);
-            exit('Unable to delete this supervisor. Please contact the administrator.');
-        }
-        $supervisor_exists = $supervisor_check->get_result()->num_rows > 0;
-        $supervisor_check->close();
-        if (!$supervisor_exists) {
-            $error = 'That supervisor account no longer exists.';
-        } else {
-            try {
-                if (!$conn->begin_transaction()) {
-                    throw new RuntimeException($conn->error);
-                }
-
-                $evaluation_delete = $conn->prepare('DELETE FROM performance_evaluations WHERE evaluator_id = ?');
-                if (!$evaluation_delete) {
-                    throw new RuntimeException($conn->error);
-                }
-                $evaluation_delete->bind_param('i', $supervisor_id);
-                if (!$evaluation_delete->execute()) {
-                    throw new RuntimeException($evaluation_delete->error);
-                }
-                $evaluation_delete->close();
-
-                $assignment_delete = $conn->prepare('DELETE FROM student_supervisor_assignments WHERE supervisor_id = ? OR assigned_by = ?');
-                if (!$assignment_delete) {
-                    throw new RuntimeException($conn->error);
-                }
-                $assignment_delete->bind_param('ii', $supervisor_id, $supervisor_id);
-                if (!$assignment_delete->execute()) {
-                    throw new RuntimeException($assignment_delete->error);
-                }
-                $assignment_delete->close();
-
-                $account_delete = $conn->prepare("DELETE FROM users WHERE id = ? AND role = 'supervisor'");
-                if (!$account_delete) {
-                    throw new RuntimeException($conn->error);
-                }
-                $account_delete->bind_param('i', $supervisor_id);
-                if (!$account_delete->execute() || $account_delete->affected_rows !== 1) {
-                    throw new RuntimeException($account_delete->error ?: 'Supervisor account was not deleted.');
-                }
-                $account_delete->close();
-
-                if (!$conn->commit()) {
-                    throw new RuntimeException($conn->error);
-                }
-                $message = 'Supervisor account, assignments, and evaluations deleted.';
-            } catch (Throwable $e) {
-                $conn->rollback();
-                error_log('Supervisor deletion failed for user ID ' . $supervisor_id . ': ' . $e->getMessage());
-                $error = 'Unable to delete the supervisor and related records. Please check the server logs.';
-            }
-        }
-    } elseif ($action === 'remove_assignment') {
-        $id = (int)($_POST['assignment_id'] ?? 0);
-        $stmt = $conn->prepare('DELETE FROM student_supervisor_assignments WHERE assignment_id = ?');
-        $stmt->bind_param('i', $id);
-        $message = $stmt->execute() ? 'Student assignment removed.' : 'Assignment could not be removed.';
     }
 }
 
@@ -731,11 +635,6 @@ foreach ($assignments as $assignment) {
                                             <td>
                                                 <div class="row-actions">
                                                     <button type="button" class="btn small secondary action-edit" data-target="agency-edit-<?php echo (int)$agency['agency_id']; ?>">Edit</button>
-                                                    <form method="post" style="display:inline;">
-                                                        <input type="hidden" name="action" value="delete_agency">
-                                                        <input type="hidden" name="agency_id" value="<?php echo (int)$agency['agency_id']; ?>">
-                                                        <button type="submit" class="btn small danger" onclick="return confirm('Delete this agency?');">Delete</button>
-                                                    </form>
                                                 </div>
                                                 <div id="agency-edit-<?php echo (int)$agency['agency_id']; ?>" class="edit-panel">
                                                     <form method="post">
@@ -817,7 +716,6 @@ foreach ($assignments as $assignment) {
                     <div class="section-head">
                         <h3>Manage Supervisors</h3>
                     </div>
-                    <p class="muted">Deleting a supervisor permanently removes their account, evaluations, and related student assignments.</p>
                     <?php if (empty($all_supervisors)): ?>
                         <p class="muted">No supervisor accounts found.</p>
                     <?php else: ?>
@@ -827,7 +725,6 @@ foreach ($assignments as $assignment) {
                                     <th>Supervisor</th>
                                     <th>Username</th>
                                     <th>Status</th>
-                                    <th>Action</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -836,16 +733,6 @@ foreach ($assignments as $assignment) {
                                         <td><?php echo htmlspecialchars($supervisor['display_name']); ?></td>
                                         <td><?php echo htmlspecialchars($supervisor['username']); ?></td>
                                         <td><?php echo (int)$supervisor['is_active'] === 1 ? 'Active' : 'Inactive'; ?></td>
-                                        <td>
-                                            <form method="post" onsubmit="return confirm('Permanently delete this supervisor account, all evaluations they submitted, and their related student assignments?');">
-                                                <input type="hidden" name="action" value="delete_supervisor">
-                                                <input type="hidden" name="supervisor_id" value="<?php echo (int)$supervisor['id']; ?>">
-                                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-                                                <button type="submit" class="btn small danger" aria-label="Delete supervisor <?php echo htmlspecialchars($supervisor['display_name'], ENT_QUOTES, 'UTF-8'); ?>" title="Delete supervisor">
-                                                    <span class="material-symbols-outlined" aria-hidden="true">delete</span>
-                                                </button>
-                                            </form>
-                                        </td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>
@@ -947,11 +834,6 @@ foreach ($assignments as $assignment) {
                                     <td><?php echo htmlspecialchars($assignment['agency_name'] ?? '—'); ?></td>
                                     <td>
                                         <a class="btn small secondary" href="coordinator_management.php?view=assign&amp;edit_student=<?php echo rawurlencode($assignment['student_id']); ?>">Edit</a>
-                                        <form method="post" style="display:inline;">
-                                            <input type="hidden" name="action" value="remove_assignment">
-                                            <input type="hidden" name="assignment_id" value="<?php echo (int)$assignment['assignment_id']; ?>">
-                                            <button type="submit" class="btn small danger" onclick="return confirm('Remove this assignment?');">Delete</button>
-                                        </form>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
