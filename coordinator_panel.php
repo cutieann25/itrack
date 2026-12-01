@@ -4,6 +4,77 @@ require_login(['coordinator']);
 
 $conn = project_db_connection();
 
+if (empty($_SESSION['student_approval_csrf'])) {
+    $_SESSION['student_approval_csrf'] = bin2hex(random_bytes(32));
+}
+$approval_message = $_SESSION['student_approval_message'] ?? '';
+unset($_SESSION['student_approval_message']);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update_status') {
+    $csrf = $_POST['csrf_token'] ?? '';
+    $student_id = filter_var($_POST['student_id'] ?? null, FILTER_VALIDATE_INT);
+    $new_status = $_POST['status'] ?? '';
+    if (!hash_equals($_SESSION['student_approval_csrf'], $csrf) || !$student_id || !in_array($new_status, ['APPROVED', 'REJECTED'], true)) {
+        http_response_code(400);
+        exit('Invalid approval request.');
+    }
+
+    $conn->begin_transaction();
+    try {
+        $update = $conn->prepare('UPDATE students SET status = ? WHERE id = ?');
+        if (!$update) {
+            throw new RuntimeException('Unable to prepare student status update.');
+        }
+        $update->bind_param('si', $new_status, $student_id);
+        if (!$update->execute()) {
+            throw new RuntimeException('Unable to update student approval status.');
+        }
+        if ($update->affected_rows === 0) {
+            $exists = $conn->prepare('SELECT id FROM students WHERE id = ? LIMIT 1');
+            $exists->bind_param('i', $student_id);
+            $exists->execute();
+            $student_exists = $exists->get_result()->num_rows > 0;
+            $exists->close();
+            if (!$student_exists) {
+                throw new RuntimeException('Student account was not found.');
+            }
+        }
+        $update->close();
+
+        if ($new_status === 'REJECTED') {
+            $revoke = $conn->prepare("UPDATE student_api_tokens SET revoked_at = UTC_TIMESTAMP() WHERE student_id = ? AND revoked_at IS NULL");
+            if (!$revoke) {
+                throw new RuntimeException('Unable to prepare student token revocation.');
+            }
+            $revoke->bind_param('i', $student_id);
+            if (!$revoke->execute()) {
+                throw new RuntimeException('Unable to revoke rejected student access.');
+            }
+            $revoke->close();
+
+            $clear_code = $conn->prepare('UPDATE students SET activation_code_hash = NULL, activation_expires_at = NULL WHERE id = ?');
+            if (!$clear_code) {
+                throw new RuntimeException('Unable to clear student activation code.');
+            }
+            $clear_code->bind_param('i', $student_id);
+            if (!$clear_code->execute()) {
+                throw new RuntimeException('Unable to clear student activation code.');
+            }
+            $clear_code->close();
+        }
+
+        $conn->commit();
+        $_SESSION['student_approval_message'] = 'Student status updated to ' . strtolower($new_status) . '.';
+        header('Location: coordinator_panel.php');
+        exit();
+    } catch (Throwable $e) {
+        $conn->rollback();
+        error_log('Student approval update failed: ' . $e->getMessage());
+        http_response_code(500);
+        exit('Unable to update student approval status.');
+    }
+}
+
 $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, parents, status, created_at FROM students ORDER BY created_at DESC');
 ?>
 <!DOCTYPE html>
@@ -138,6 +209,7 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
         <a href="dashboard.php" class="btn btn-dashboard">&larr; Back to Dashboard</a>
         <h2>Coordinator Student Approval Dashboard</h2>
         <p>Review and manage student access requests for the iTracker system.</p>
+        <?php if ($approval_message !== ''): ?><p role="status"><?php echo htmlspecialchars($approval_message, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
         <table>
             <thead>
@@ -150,6 +222,7 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                     <th>Parents/Guardian</th>
                     <th>Status</th>
                     <th>Submitted</th>
+                    <th>Action</th>
                 </tr>
             </thead>
             <tbody>
@@ -164,11 +237,31 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                             <td><?php echo nl2br(htmlspecialchars($row['parents'] ?? '')); ?></td>
                             <td><span class="status-<?php echo htmlspecialchars($row['status']); ?>"><?php echo htmlspecialchars($row['status'] === 'APPROVED' ? 'Recorded' : $row['status']); ?></span></td>
                             <td><?php echo htmlspecialchars($row['created_at']); ?></td>
+                            <td>
+                                <?php if ($row['status'] !== 'APPROVED'): ?>
+                                    <form method="post" style="display:inline;">
+                                        <input type="hidden" name="action" value="update_status">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_approval_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        <input type="hidden" name="student_id" value="<?php echo (int)$row['id']; ?>">
+                                        <input type="hidden" name="status" value="APPROVED">
+                                        <button type="submit">Approve</button>
+                                    </form>
+                                <?php endif; ?>
+                                <?php if ($row['status'] !== 'REJECTED'): ?>
+                                    <form method="post" style="display:inline;">
+                                        <input type="hidden" name="action" value="update_status">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_approval_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        <input type="hidden" name="student_id" value="<?php echo (int)$row['id']; ?>">
+                                        <input type="hidden" name="status" value="REJECTED">
+                                        <button type="submit">Reject</button>
+                                    </form>
+                                <?php endif; ?>
+                            </td>
                         </tr>
                     <?php endwhile; ?>
                 <?php else: ?>
                     <tr>
-                        <td colspan="8" style="text-align:center; color:#777;">No student records found.</td>
+                        <td colspan="9" style="text-align:center; color:#777;">No student records found.</td>
                     </tr>
                 <?php endif; ?>
             </tbody>
