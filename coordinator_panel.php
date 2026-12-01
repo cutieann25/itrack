@@ -199,6 +199,56 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
         td { background: #fffafa; border-bottom: 1px solid var(--reference-line); }
         .status-PENDING { color: #a16207; }
         .btn-dashboard { background: var(--reference-purple); }
+        .action-cell { min-width: 150px; }
+        .action-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+        .action-form { margin: 0; }
+        .action-button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 38px;
+            padding: 8px 14px;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            font: inherit;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background-color .15s ease, box-shadow .15s ease, transform .15s ease;
+        }
+        .action-button:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 10px rgba(63, 29, 29, .14);
+        }
+        .action-button:focus-visible {
+            outline: 3px solid #fca5a5;
+            outline-offset: 2px;
+        }
+        .action-approve {
+            background: #15803d;
+            color: #fff;
+        }
+        .action-approve:hover { background: #166534; }
+        .action-reject {
+            background: #fff;
+            border-color: #fecaca;
+            color: #b91c1c;
+        }
+        .action-reject:hover {
+            background: #b91c1c;
+            border-color: #b91c1c;
+            color: #fff;
+        }
+        @media (max-width: 700px) {
+            .action-controls { align-items: stretch; }
+            .action-form { flex: 1 1 100%; }
+            .action-button { width: 100%; min-height: 40px; }
+        }
     </style>
 </head>
 <body>
@@ -237,25 +287,27 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                             <td><?php echo nl2br(htmlspecialchars($row['parents'] ?? '')); ?></td>
                             <td><span class="status-<?php echo htmlspecialchars($row['status']); ?>"><?php echo htmlspecialchars($row['status'] === 'APPROVED' ? 'Recorded' : $row['status']); ?></span></td>
                             <td><?php echo htmlspecialchars($row['created_at']); ?></td>
-                            <td>
+                            <td class="action-cell">
+                                <div class="action-controls">
                                 <?php if ($row['status'] !== 'APPROVED'): ?>
-                                    <form method="post" style="display:inline;">
+                                    <form method="post" class="action-form">
                                         <input type="hidden" name="action" value="update_status">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_approval_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="student_id" value="<?php echo (int)$row['id']; ?>">
                                         <input type="hidden" name="status" value="APPROVED">
-                                        <button type="submit">Approve</button>
+                                        <button type="submit" class="action-button action-approve">Approve</button>
                                     </form>
                                 <?php endif; ?>
                                 <?php if ($row['status'] !== 'REJECTED'): ?>
-                                    <form method="post" style="display:inline;">
+                                    <form method="post" class="action-form">
                                         <input type="hidden" name="action" value="update_status">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_approval_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="student_id" value="<?php echo (int)$row['id']; ?>">
                                         <input type="hidden" name="status" value="REJECTED">
-                                        <button type="submit">Reject</button>
+                                        <button type="submit" class="action-button action-reject">Reject</button>
                                     </form>
                                 <?php endif; ?>
+                                </div>
                             </td>
                         </tr>
                     <?php endwhile; ?>
