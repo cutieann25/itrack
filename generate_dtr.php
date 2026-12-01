@@ -3,19 +3,39 @@ ob_start();
 date_default_timezone_set('Asia/Manila');
 require_once('tcpdf/tcpdf.php');
 require_once __DIR__ . '/auth.php';
-require_login(['coordinator']);
+require_once __DIR__ . '/student_auth_helpers.php';
 
 // Database Connection
 $conn = db_connection();
 
-$student_name = isset($_GET['student_name']) ? trim($_GET['student_name']) : "________________________";
-$strand = isset($_GET['strand']) ? trim($_GET['strand']) : "";
+$student_user = null;
+if (current_user()) {
+    require_login(['coordinator']);
+} else {
+    $student_user = student_from_bearer_token($conn);
+    if (!$student_user) {
+        http_response_code(401);
+        exit('Authentication required.');
+    }
+}
 
-$student_id = isset($_GET['student_id']) ? trim($_GET['student_id']) : null;
-$student_lookup = $student_id !== null && $student_id !== '' ? $student_id : $student_name;
+$student_name = $student_user ? $student_user['student_name'] : (isset($_GET['student_name']) ? trim($_GET['student_name']) : "________________________");
+$strand = $student_user ? $student_user['strand'] : (isset($_GET['strand']) ? trim($_GET['strand']) : "");
+$student_id = !$student_user && isset($_GET['student_id']) ? trim($_GET['student_id']) : null;
+$student_lookup = $student_user
+    ? $student_user['student_name']
+    : ($student_id !== null && $student_id !== '' ? $student_id : $student_name);
 $student_started_on = null;
 
-if ($student_lookup !== '________________________') {
+if ($student_user) {
+    $student_stmt = $conn->prepare("SELECT DATE(created_at) AS start_date FROM students WHERE id = ? AND status = 'APPROVED' LIMIT 1");
+    $student_stmt->bind_param('i', $student_user['id']);
+    $student_stmt->execute();
+    $student_result = $student_stmt->get_result();
+    if ($student_result && $student_result->num_rows > 0) {
+        $student_started_on = $student_result->fetch_assoc()['start_date'] ?? null;
+    }
+} elseif ($student_lookup !== '________________________') {
     $student_stmt = $conn->prepare('SELECT DATE(created_at) AS start_date, student_name, strand FROM students WHERE id = ? OR student_name = ? LIMIT 1');
     $student_stmt->bind_param('ss', $student_lookup, $student_lookup);
     $student_stmt->execute();
