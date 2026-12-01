@@ -13,7 +13,7 @@ $username = $_POST['username'] ?? '';
 $password = $_POST['password'] ?? '';
 
 // Find the user by username
-$stmt = $conn->prepare("SELECT * FROM users WHERE username = ? AND role = 'supervisor' LIMIT 1");
+$stmt = $conn->prepare("SELECT username, display_name, password_hash FROM users WHERE username = ? AND role = 'supervisor' AND is_active = 1 LIMIT 1");
 $stmt->bind_param("s", $username);
 $stmt->execute();
 $res = $stmt->get_result();
