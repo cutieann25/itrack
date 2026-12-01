@@ -2,10 +2,11 @@
 ob_start();
 date_default_timezone_set('Asia/Manila');
 require_once('tcpdf/tcpdf.php');
-require_once __DIR__ . '/db_config.php';
+require_once __DIR__ . '/auth.php';
+require_login(['coordinator']);
 
 // Database Connection
-$conn = project_db_connection();
+$conn = db_connection();
 
 $student_name = isset($_GET['student_name']) ? trim($_GET['student_name']) : "________________________";
 $strand = isset($_GET['strand']) ? trim($_GET['strand']) : "";
