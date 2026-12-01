@@ -22,10 +22,13 @@ try {
         phone VARCHAR(50),
         email VARCHAR(100),
         parents VARCHAR(255),
+        password_hash VARCHAR(255) DEFAULT NULL,
+        activation_code_hash CHAR(64) DEFAULT NULL,
+        activation_expires_at DATETIME DEFAULT NULL,
         device_id VARCHAR(255),
         status VARCHAR(50) DEFAULT 'PENDING',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )")) {
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")) {
         throw new RuntimeException('Unable to prepare student records: ' . $conn->error);
     }
 
@@ -48,6 +51,17 @@ try {
         $phone = trim($_POST['phone'] ?? $_GET['phone'] ?? '');
         $email = trim($_POST['email'] ?? $_GET['email'] ?? '');
         $parents = trim($_POST['parents'] ?? $_GET['parents'] ?? '');
+        $password = $_POST['password'] ?? '';
+        if (strlen($password) < 8 || strlen($password) > 128) {
+            http_response_code(400);
+            echo json_encode([
+                'status' => 'ERROR',
+                'message' => 'Password must be between 8 and 128 characters.'
+            ]);
+            $conn->close();
+            exit();
+        }
+        $password_hash = password_hash($password, PASSWORD_DEFAULT);
 
         // Check if student already exists by name OR device_id
         $check_stmt = $conn->prepare("SELECT status, student_name, strand FROM students WHERE LOWER(TRIM(student_name)) = LOWER(TRIM(?)) OR (device_id = ? AND device_id != '') LIMIT 1");
@@ -63,15 +77,6 @@ try {
         if ($check_result->num_rows > 0) {
             $row = $check_result->fetch_assoc();
 
-            if (!empty($device_id)) {
-                $update_dev = $conn->prepare('UPDATE students SET device_id = ? WHERE LOWER(TRIM(student_name)) = LOWER(TRIM(?))');
-                if ($update_dev) {
-                    $update_dev->bind_param('ss', $device_id, $student_name);
-                    $update_dev->execute();
-                    $update_dev->close();
-                }
-            }
-
             echo json_encode([
                 'status' => $row['status'],
                 'strand' => $row['strand'],
@@ -85,9 +90,9 @@ try {
         $check_stmt->close();
 
         $status = 'PENDING';
-        $insert_stmt = $conn->prepare('INSERT INTO students (student_name, strand, dob, gender, address, phone, email, parents, device_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $insert_stmt = $conn->prepare('INSERT INTO students (student_name, strand, dob, gender, address, phone, email, parents, password_hash, device_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         if ($insert_stmt) {
-            $insert_stmt->bind_param('ssssssssss', $student_name, $strand, $dob, $gender, $address, $phone, $email, $parents, $device_id, $status);
+            $insert_stmt->bind_param('sssssssssss', $student_name, $strand, $dob, $gender, $address, $phone, $email, $parents, $password_hash, $device_id, $status);
 
             if ($insert_stmt->execute()) {
                 echo json_encode([
@@ -139,15 +144,6 @@ try {
 
         if ($result->num_rows > 0) {
             $row = $result->fetch_assoc();
-
-            if (!empty($device_id) && $row['device_id'] !== $device_id) {
-                $upd = $conn->prepare('UPDATE students SET device_id = ? WHERE LOWER(TRIM(student_name)) = LOWER(TRIM(?))');
-                if ($upd) {
-                    $upd->bind_param('ss', $device_id, $row['student_name']);
-                    $upd->execute();
-                    $upd->close();
-                }
-            }
 
             echo json_encode([
                 'status' => strtoupper($row['status']),
