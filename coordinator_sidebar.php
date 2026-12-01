@@ -42,6 +42,10 @@ $sidebar_management_active = $sidebar_page === 'coordinator_management.php';
             <span class="material-symbols-outlined coordinator-sidebar-icon">fact_check</span>
             <span class="coordinator-sidebar-link-text"><strong>Student Approval Requests</strong><small>Approve or reject student access</small></span>
         </a>
+        <a href="student_access.php" class="coordinator-sidebar-link <?php echo $sidebar_page === 'student_access.php' ? 'active' : ''; ?>">
+            <span class="material-symbols-outlined coordinator-sidebar-icon">vpn_key</span>
+            <span class="coordinator-sidebar-link-text"><strong>Student App Access</strong><small>Issue one-time activation codes</small></span>
+        </a>
         <a href="logout.php" class="coordinator-sidebar-link coordinator-sidebar-logout" onclick="return confirm('Are you sure you want to log out?');">
             <span class="material-symbols-outlined coordinator-sidebar-icon">logout</span>
             <span class="coordinator-sidebar-link-text"><strong>Sign out</strong><small>End coordinator session</small></span>
