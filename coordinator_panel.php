@@ -162,7 +162,7 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                             <td><?php echo htmlspecialchars($row['dob'] ?? ''); ?></td>
                             <td><?php echo htmlspecialchars($row['phone'] ?? ''); ?></td>
                             <td><?php echo nl2br(htmlspecialchars($row['parents'] ?? '')); ?></td>
-                            <td><span class="status-<?php echo htmlspecialchars($row['status']); ?>"><?php echo htmlspecialchars($row['status']); ?></span></td>
+                            <td><span class="status-<?php echo htmlspecialchars($row['status']); ?>"><?php echo htmlspecialchars($row['status'] === 'APPROVED' ? 'Recorded' : $row['status']); ?></span></td>
                             <td><?php echo htmlspecialchars($row['created_at']); ?></td>
                         </tr>
                     <?php endwhile; ?>
