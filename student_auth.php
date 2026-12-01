@@ -93,7 +93,7 @@ try {
         $student = $stmt->get_result()->fetch_assoc();
         $stmt->close();
         if (!$student) {
-            student_auth_response(401, ['status' => 'ERROR', 'message' => 'The activation code is invalid or expired. Ask your coordinator for a new code.']);
+            student_auth_response(401, ['status' => 'ERROR', 'message' => 'This code can no longer be used. If you already created a password, sign in instead. Otherwise, ask your coordinator for a new activation code.']);
         }
 
         $password_hash = password_hash($password, PASSWORD_DEFAULT);
@@ -114,7 +114,7 @@ try {
             if ($update->affected_rows !== 1) {
                 $update->close();
                 $conn->rollback();
-                student_auth_response(409, ['status' => 'ERROR', 'message' => 'The activation code has already been used or expired.']);
+                student_auth_response(409, ['status' => 'ERROR', 'message' => 'This code is no longer active. If you already created a password, sign in; otherwise, ask your coordinator for a new activation code.']);
             }
             $update->close();
 
