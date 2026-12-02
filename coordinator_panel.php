@@ -298,7 +298,7 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                                         <button type="submit" class="action-button action-approve">Approve</button>
                                     </form>
                                 <?php endif; ?>
-                                <?php if ($row['status'] !== 'REJECTED'): ?>
+                                <?php if ($row['status'] !== 'REJECTED' && $row['status'] !== 'APPROVED'): ?>
                                     <form method="post" class="action-form">
                                         <input type="hidden" name="action" value="update_status">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_approval_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
