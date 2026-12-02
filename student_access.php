@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/student_record_helpers.php';
 require_login(['coordinator']);
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
@@ -12,10 +13,27 @@ if (empty($_SESSION['student_access_csrf'])) {
 $issued_code = '';
 $issued_student_name = '';
 $error = '';
+$success = $_SESSION['student_access_message'] ?? '';
+unset($_SESSION['student_access_message']);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $csrf = $_POST['csrf_token'] ?? '';
     $student_id = filter_var($_POST['student_id'] ?? null, FILTER_VALIDATE_INT);
+    $action = $_POST['action'] ?? '';
     if (!hash_equals($_SESSION['student_access_csrf'], $csrf) || !$student_id) {
+        http_response_code(400);
+        $error = 'Invalid request. Refresh the page and try again.';
+    } elseif ($action === 'delete_student') {
+        try {
+            delete_student_record($conn, $student_id);
+            $_SESSION['student_access_message'] = 'Student record and related data deleted.';
+            header('Location: student_access.php');
+            exit();
+        } catch (Throwable $e) {
+            error_log('Student record deletion from access page failed: ' . $e->getMessage());
+            http_response_code(500);
+            $error = 'Unable to delete student record.';
+        }
+    } elseif ($action !== 'issue_activation_code') {
         http_response_code(400);
         $error = 'Invalid request. Refresh the page and try again.';
     } else {
@@ -109,6 +127,7 @@ while ($row = $result->fetch_assoc()) {
     <h1>Student App Access</h1>
     <p>Generate a one-time activation code for an approved student. Share it directly with that student. It expires after 24 hours and can be used once to set or reset their app password.</p>
     <?php if ($error !== ''): ?><p class="error"><?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
+    <?php if ($success !== ''): ?><p role="status"><?php echo htmlspecialchars($success, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
     <?php if ($issued_code !== ''): ?>
         <section class="card">
             <strong>Activation code for <?php echo htmlspecialchars($issued_student_name, ENT_QUOTES, 'UTF-8'); ?>. Show it to the student now; it will not be displayed again.</strong>
@@ -116,20 +135,41 @@ while ($row = $result->fetch_assoc()) {
         </section>
     <?php endif; ?>
     <?php if (!$students): ?><p>No approved students were found.</p><?php endif; ?>
+    <p>Double-click a student card to delete the record and its related data.</p>
     <?php foreach ($students as $student): ?>
-        <section class="card row">
+        <section class="card row" data-delete-student data-student-name="<?php echo htmlspecialchars($student['student_name'], ENT_QUOTES, 'UTF-8'); ?>">
             <div>
                 <strong><?php echo htmlspecialchars($student['student_name'], ENT_QUOTES, 'UTF-8'); ?></strong><br>
                 <small><?php echo htmlspecialchars($student['strand'] ?? '', ENT_QUOTES, 'UTF-8'); ?> · <?php echo empty($student['password_hash']) ? 'App password not set' : 'App password set'; ?></small>
             </div>
             <form method="post">
+                <input type="hidden" name="action" value="issue_activation_code">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_access_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="student_id" value="<?php echo (int)$student['id']; ?>">
                 <button type="submit">Issue / reset activation code</button>
+            </form>
+            <form method="post" data-delete-form hidden>
+                <input type="hidden" name="action" value="delete_student">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_access_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="student_id" value="<?php echo (int)$student['id']; ?>">
             </form>
         </section>
     <?php endforeach; ?>
 </main>
 </div>
+<script>
+document.querySelectorAll('[data-delete-student]').forEach(function (card) {
+    card.addEventListener('dblclick', function (event) {
+        if (event.target.closest('button, form, a, input, select, textarea, label')) {
+            return;
+        }
+
+        var studentName = card.dataset.studentName;
+        if (window.confirm('Permanently delete ' + studentName + ' and all related attendance, evaluation, assignment, and access data?')) {
+            card.querySelector('[data-delete-form]').submit();
+        }
+    });
+});
+</script>
 </body>
 </html>
