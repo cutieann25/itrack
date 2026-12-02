@@ -1,5 +1,6 @@
 <?php
 require_once 'auth.php';
+require_once __DIR__ . '/student_record_helpers.php';
 require_login(['coordinator']);
 
 $conn = project_db_connection();
@@ -9,6 +10,26 @@ if (empty($_SESSION['student_approval_csrf'])) {
 }
 $approval_message = $_SESSION['student_approval_message'] ?? '';
 unset($_SESSION['student_approval_message']);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete_student') {
+    $csrf = $_POST['csrf_token'] ?? '';
+    $student_id = filter_var($_POST['student_id'] ?? null, FILTER_VALIDATE_INT);
+    if (!hash_equals($_SESSION['student_approval_csrf'], $csrf) || !$student_id) {
+        http_response_code(400);
+        exit('Invalid student deletion request.');
+    }
+
+    try {
+        delete_student_record($conn, $student_id);
+        $_SESSION['student_approval_message'] = 'Student record and related data deleted.';
+        header('Location: coordinator_panel.php');
+        exit();
+    } catch (Throwable $e) {
+        error_log('Student record deletion failed: ' . $e->getMessage());
+        http_response_code(500);
+        exit('Unable to delete student record.');
+    }
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update_status') {
     $csrf = $_POST['csrf_token'] ?? '';
@@ -264,6 +285,7 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
         <a href="dashboard.php" class="btn btn-dashboard">&larr; Back to Dashboard</a>
         <h2>Coordinator Student Approval Dashboard</h2>
         <p>Review and manage student access requests for the iTracker system.</p>
+        <p>Double-click a student row to delete the record and its related data.</p>
         <?php if ($approval_message !== ''): ?><p role="status"><?php echo htmlspecialchars($approval_message, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
         <table>
@@ -283,7 +305,7 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
             <tbody>
                 <?php if ($result->num_rows > 0): ?>
                     <?php while ($row = $result->fetch_assoc()): ?>
-                        <tr>
+                        <tr data-delete-student data-student-name="<?php echo htmlspecialchars($row['student_name'], ENT_QUOTES, 'UTF-8'); ?>">
                             <td><strong><?php echo htmlspecialchars($row['student_name']); ?></strong></td>
                             <td><?php echo htmlspecialchars($row['strand']); ?></td>
                             <td><?php echo htmlspecialchars($row['gender'] ?? ''); ?></td>
@@ -314,6 +336,11 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                                         <button type="submit" class="action-button action-reject">Reject</button>
                                     </form>
                                 <?php endif; ?>
+                                    <form method="post" class="delete-form" data-delete-form hidden>
+                                        <input type="hidden" name="action" value="delete_student">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_approval_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        <input type="hidden" name="student_id" value="<?php echo (int)$row['id']; ?>">
+                                    </form>
                                 </div>
                             </td>
                         </tr>
@@ -328,6 +355,20 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
         </div>
         </main>
     </div>
+<script>
+document.querySelectorAll('[data-delete-student]').forEach(function (row) {
+    row.addEventListener('dblclick', function (event) {
+        if (event.target.closest('button, form, a, input, select, textarea, label')) {
+            return;
+        }
+
+        var studentName = row.dataset.studentName;
+        if (window.confirm('Permanently delete ' + studentName + ' and all related attendance, evaluation, assignment, and access data?')) {
+            row.querySelector('[data-delete-form]').submit();
+        }
+    });
+});
+</script>
 </body>
 </html>
 <?php $conn->close(); ?>
