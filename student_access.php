@@ -135,7 +135,6 @@ while ($row = $result->fetch_assoc()) {
         </section>
     <?php endif; ?>
     <?php if (!$students): ?><p>No approved students were found.</p><?php endif; ?>
-    <p>Double-click a student card to delete the record and its related data.</p>
     <?php foreach ($students as $student): ?>
         <section class="card row" data-delete-student data-student-name="<?php echo htmlspecialchars($student['student_name'], ENT_QUOTES, 'UTF-8'); ?>">
             <div>
