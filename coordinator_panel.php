@@ -207,6 +207,11 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
             gap: 8px;
         }
         .action-form { margin: 0; }
+        .action-status {
+            font-weight: 700;
+        }
+        .action-status-approved { color: #15803d; }
+        .action-status-rejected { color: #b91c1c; }
         .action-button {
             display: inline-flex;
             align-items: center;
@@ -289,7 +294,11 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                             <td><?php echo htmlspecialchars($row['created_at']); ?></td>
                             <td class="action-cell">
                                 <div class="action-controls">
-                                <?php if ($row['status'] !== 'APPROVED'): ?>
+                                <?php if ($row['status'] === 'APPROVED'): ?>
+                                    <span class="action-status action-status-approved">Approved</span>
+                                <?php elseif ($row['status'] === 'REJECTED'): ?>
+                                    <span class="action-status action-status-rejected">Rejected</span>
+                                <?php else: ?>
                                     <form method="post" class="action-form">
                                         <input type="hidden" name="action" value="update_status">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_approval_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
@@ -297,8 +306,6 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
                                         <input type="hidden" name="status" value="APPROVED">
                                         <button type="submit" class="action-button action-approve">Approve</button>
                                     </form>
-                                <?php endif; ?>
-                                <?php if ($row['status'] !== 'REJECTED' && $row['status'] !== 'APPROVED'): ?>
                                     <form method="post" class="action-form">
                                         <input type="hidden" name="action" value="update_status">
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['student_approval_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
