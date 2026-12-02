@@ -1,5 +1,6 @@
 <?php
 require_once 'auth.php';
+require_once __DIR__ . '/student_record_helpers.php';
 $user = require_login(['coordinator']);
 $current_view = $_GET['view'] ?? 'agency';
 $valid_views = ['agency', 'assign', 'assignment', 'students'];
@@ -7,13 +8,35 @@ if (!in_array($current_view, $valid_views, true)) {
     $current_view = 'agency';
 }
 $conn = db_connection();
-$message = '';
+$message = $_SESSION['coordinator_management_message'] ?? '';
+unset($_SESSION['coordinator_management_message']);
 $error = '';
+if (empty($_SESSION['coordinator_management_delete_csrf'])) {
+    $_SESSION['coordinator_management_delete_csrf'] = bin2hex(random_bytes(32));
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
-    if ($action === 'create_agency') {
+    if ($action === 'delete_student') {
+        $csrf = $_POST['csrf_token'] ?? '';
+        $student_identifier = trim($_POST['student_identifier'] ?? '');
+        if (!hash_equals($_SESSION['coordinator_management_delete_csrf'], $csrf) || $student_identifier === '') {
+            http_response_code(400);
+            exit('Invalid student deletion request.');
+        }
+
+        try {
+            delete_student_record_by_identifier($conn, $student_identifier);
+            $_SESSION['coordinator_management_message'] = 'Student record and related data deleted.';
+            header('Location: coordinator_management.php?view=' . rawurlencode($current_view));
+            exit();
+        } catch (Throwable $e) {
+            error_log('Student record deletion from coordinator management failed: ' . $e->getMessage());
+            http_response_code(500);
+            $error = 'Unable to delete student record.';
+        }
+    } elseif ($action === 'create_agency') {
         $name = trim($_POST['agency_name'] ?? '');
         $address = trim($_POST['address'] ?? '');
         $contact = trim($_POST['contact_info'] ?? '');
@@ -759,8 +782,15 @@ foreach ($assignments as $assignment) {
                                 <?php foreach ($students as $student): ?>
                                     <?php $student_id = $student['student_id']; ?>
                                     <?php $assignment = $student_assignments[$student_id] ?? null; ?>
-                                    <tr>
-                                        <td><?php echo htmlspecialchars($student_id); ?></td>
+                                    <tr data-delete-student data-student-identifier="<?php echo htmlspecialchars($student_id, ENT_QUOTES, 'UTF-8'); ?>">
+                                        <td>
+                                            <?php echo htmlspecialchars($student_id); ?>
+                                            <form method="post" data-delete-form hidden>
+                                                <input type="hidden" name="action" value="delete_student">
+                                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['coordinator_management_delete_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                                                <input type="hidden" name="student_identifier" value="<?php echo htmlspecialchars($student_id, ENT_QUOTES, 'UTF-8'); ?>">
+                                            </form>
+                                        </td>
                                         <td><?php echo htmlspecialchars($assignment['agency_name'] ?? 'Not assigned'); ?></td>
                                         <td><?php echo htmlspecialchars($assignment['supervisor_name'] ?? 'Not assigned'); ?></td>
                                     </tr>
@@ -798,8 +828,15 @@ foreach ($assignments as $assignment) {
                             <?php foreach ($students as $student): ?>
                                 <?php $student_id = $student['student_id']; ?>
                                 <?php $assignment = $student_assignments[$student_id] ?? null; ?>
-                                <tr>
-                                    <td><?php echo htmlspecialchars($student_id); ?></td>
+                                <tr data-delete-student data-student-identifier="<?php echo htmlspecialchars($student_id, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <td>
+                                        <?php echo htmlspecialchars($student_id); ?>
+                                        <form method="post" data-delete-form hidden>
+                                            <input type="hidden" name="action" value="delete_student">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['coordinator_management_delete_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                                            <input type="hidden" name="student_identifier" value="<?php echo htmlspecialchars($student_id, ENT_QUOTES, 'UTF-8'); ?>">
+                                        </form>
+                                    </td>
                                     <td><?php echo htmlspecialchars($assignment['agency_name'] ?? 'Not assigned'); ?></td>
                                     <td><?php echo htmlspecialchars($assignment['supervisor_name'] ?? 'Not assigned'); ?></td>
                                 </tr>
@@ -828,8 +865,15 @@ foreach ($assignments as $assignment) {
                         </thead>
                         <tbody>
                             <?php foreach ($assignments as $assignment): ?>
-                                <tr>
-                                    <td><?php echo htmlspecialchars($assignment['student_id']); ?></td>
+                                <tr data-delete-student data-student-identifier="<?php echo htmlspecialchars($assignment['student_id'], ENT_QUOTES, 'UTF-8'); ?>">
+                                    <td>
+                                        <?php echo htmlspecialchars($assignment['student_id']); ?>
+                                        <form method="post" data-delete-form hidden>
+                                            <input type="hidden" name="action" value="delete_student">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['coordinator_management_delete_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                                            <input type="hidden" name="student_identifier" value="<?php echo htmlspecialchars($assignment['student_id'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        </form>
+                                    </td>
                                     <td><?php echo htmlspecialchars($assignment['supervisor_name']); ?></td>
                                     <td><?php echo htmlspecialchars($assignment['agency_name'] ?? '—'); ?></td>
                                     <td>
@@ -891,6 +935,19 @@ foreach ($assignments as $assignment) {
 
                 panel.style.display = 'block';
                 panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            });
+        });
+
+        document.querySelectorAll('[data-delete-student]').forEach(function(row) {
+            row.addEventListener('dblclick', function(event) {
+                if (event.target.closest('button, form, a, input, select, textarea, label')) {
+                    return;
+                }
+
+                var studentIdentifier = row.dataset.studentIdentifier;
+                if (window.confirm('Permanently delete ' + studentIdentifier + ' and all related attendance, evaluation, assignment, and access data?')) {
+                    row.querySelector('[data-delete-form]').submit();
+                }
             });
         });
     </script>
