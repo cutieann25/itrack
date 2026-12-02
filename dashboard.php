@@ -175,6 +175,7 @@ while ($student_registry_row = $student_registry_result->fetch_assoc()) {
 
 // Group logs by student AND date (so each row represents a student for a specific date)
 $students = [];
+$student_evaluation_ids = [];
 while($row = $result->fetch_assoc()) {
     $stored_student_id = trim((string)$row['student_id']);
     $student_name_key = strtolower($stored_student_id);
@@ -185,6 +186,7 @@ while($row = $result->fetch_assoc()) {
     } else {
         $sid = $stored_student_id;
     }
+    $student_evaluation_ids[$sid][$stored_student_id] = true;
     $date = date('Y-m-d', strtotime($row['log_time']));
     $student_start_date = $student_start_dates[$sid] ?? null;
     if ($student_start_date !== null && $date < $student_start_date) {
@@ -460,10 +462,32 @@ $rubric_sections = [
 ];
 $selected_evaluations = [];
 if ($student_exists) {
-    $evaluation_stmt = $conn->prepare('SELECT e.*, u.display_name AS evaluator_name FROM performance_evaluations e JOIN users u ON u.id = e.evaluator_id WHERE e.student_id = ? OR e.student_id = ? ORDER BY e.evaluation_date DESC, e.created_at DESC');
     $evaluation_student_name = $student_profile_map[$selected_student_id]['student_name'] ?? $selected_student_id;
-    $evaluation_stmt->bind_param('ss', $selected_student_id, $evaluation_student_name);
-    $evaluation_stmt->execute();
+    $evaluation_ids = array_unique(array_merge(
+        [$selected_student_id, $evaluation_student_name],
+        array_keys($student_evaluation_ids[$selected_student_id] ?? [])
+    ));
+    $evaluation_ids = array_values(array_filter($evaluation_ids, function ($evaluation_id) {
+        return $evaluation_id !== '';
+    }));
+    $placeholders = implode(', ', array_fill(0, count($evaluation_ids), '?'));
+    $evaluation_stmt = $conn->prepare("SELECT e.*, u.display_name AS evaluator_name
+        FROM performance_evaluations e
+        JOIN users u ON u.id = e.evaluator_id
+        WHERE e.student_id IN ({$placeholders})
+        ORDER BY e.evaluation_date DESC, e.created_at DESC");
+    if (!$evaluation_stmt) {
+        error_log('Coordinator dashboard evaluation query preparation failed: ' . $conn->error);
+        http_response_code(500);
+        exit('Unable to load student performance evaluations.');
+    }
+    $evaluation_types = str_repeat('s', count($evaluation_ids));
+    $evaluation_stmt->bind_param($evaluation_types, ...$evaluation_ids);
+    if (!$evaluation_stmt->execute()) {
+        error_log('Coordinator dashboard evaluation query failed: ' . $evaluation_stmt->error);
+        http_response_code(500);
+        exit('Unable to load student performance evaluations.');
+    }
     $evaluation_result = $evaluation_stmt->get_result();
     while ($evaluation_row = $evaluation_result->fetch_assoc()) {
         $selected_evaluations[] = $evaluation_row;
