@@ -285,7 +285,6 @@ $result = $conn->query('SELECT id, student_name, strand, gender, dob, phone, par
         <a href="dashboard.php" class="btn btn-dashboard">&larr; Back to Dashboard</a>
         <h2>Coordinator Student Approval Dashboard</h2>
         <p>Review and manage student access requests for the iTracker system.</p>
-        <p>Double-click a student row to delete the record and its related data.</p>
         <?php if ($approval_message !== ''): ?><p role="status"><?php echo htmlspecialchars($approval_message, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
         <table>
